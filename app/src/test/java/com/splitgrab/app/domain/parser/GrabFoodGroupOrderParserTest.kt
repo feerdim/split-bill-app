@@ -264,4 +264,25 @@ class GrabFoodGroupOrderParserTest {
         assertThat(replacedEn.participants.single().name).isEqualTo("Ferdian")
         assertThat(replacedEn.participants.single().isHost).isTrue()
     }
+
+    @Test
+    fun `emits MissingSummary warning when both subtotal and grand total are absent`() {
+        val linesWithoutSummary = listOf(
+            OcrLine("10 Dec 2026, 12:30", 0.30f, 100f, 0.70f, 130f),
+            OcrLine("Nasi Padang Sederhana", 0.16f, 220f, 0.60f, 250f),
+            OcrLine("GF-102 • Delivered", 0.16f, 256f, 0.48f, 282f),
+            OcrLine("Alice (Host): 1 item", 0.04f, 400f, 0.45f, 430f),
+            OcrLine("1x", 0.04f, 460f, 0.09f, 490f),
+            OcrLine("Nasi Rendang", 0.14f, 460f, 0.44f, 490f),
+            OcrLine("40.000", 0.84f, 460f, 0.96f, 490f)
+        )
+
+        val bill = parser.parse(linesWithoutSummary)
+        assertThat(bill.ocrSubtotal).isNull()
+        assertThat(bill.ocrGrandTotal).isNull()
+
+        val report = ReceiptReconciler.reconcile(bill)
+        assertThat(report.isFullyMatched).isFalse()
+        assertThat(report.warnings).contains(ReconciliationWarning.MissingSummary)
+    }
 }

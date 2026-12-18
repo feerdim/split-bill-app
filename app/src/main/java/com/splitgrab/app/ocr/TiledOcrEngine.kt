@@ -14,6 +14,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.splitgrab.app.domain.parser.OcrLine
 import com.splitgrab.app.domain.parser.OcrLineMerger
+import com.splitgrab.app.domain.parser.OcrPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -41,6 +42,30 @@ class TiledOcrEngine(
 ) {
     private val recognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+
+    suspend fun recognizeMultipleFromUris(
+        uris: List<Uri>,
+        startIndex: Int = 0,
+        onProgress: (currentImage: Int, totalImages: Int, currentTile: Int, totalTiles: Int) -> Unit = { _, _, _, _ -> }
+    ): List<OcrPage> {
+        val pages = mutableListOf<OcrPage>()
+        val totalImages = uris.size
+        for ((offset, uri) in uris.withIndex()) {
+            val currentImage = offset + 1
+            val result = recognizeFromUri(uri) { currentTile, totalTiles ->
+                onProgress(currentImage, totalImages, currentTile, totalTiles)
+            }
+            pages.add(
+                OcrPage(
+                    pageId = uri.toString(),
+                    originalIndex = startIndex + offset,
+                    lines = result.lines,
+                    imageHeight = result.imageHeight
+                )
+            )
+        }
+        return pages
     }
 
     suspend fun recognizeFromUri(

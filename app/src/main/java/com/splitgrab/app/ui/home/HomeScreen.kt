@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeScreen(
     container: AppContainer,
-    onImagePicked: (Uri) -> Unit,
+    onImagesPicked: (List<Uri>) -> Unit,
     onOpenBillResult: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -78,10 +78,10 @@ fun HomeScreen(
     var billPendingDelete by remember { mutableStateOf<ParsedBill?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            onImagePicked(uri)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = AppContainer.MAX_SCREENSHOTS)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onImagesPicked(uris)
         }
     }
 
@@ -155,12 +155,12 @@ fun HomeScreen(
                             }
                             Column {
                                 Text(
-                                    text = "Scan Long Screenshot",
+                                    text = "Scan Screenshot Pesanan",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
                                 Text(
-                                    text = "Khusus GrabFood Group Order • 100% di HP",
+                                    text = "Pilih beberapa screenshot biasa (atau 1 long screenshot) • 100% di HP",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
                                 )
@@ -203,7 +203,7 @@ fun HomeScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Tips: Kamu juga bisa langsung tekan Bagikan (Share) dari screenshot HP ke SplitGrab.",
+                                text = "Ambil 2–5 screenshot biasa secara berurutan dengan sedikit bagian tumpang tindih, atau langsung Bagikan (Share) dari galeri ke SplitGrab.",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
                             )
@@ -281,7 +281,7 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "Pilih long screenshot GrabFood Group Order untuk otomatis membaca peserta, menu, promo, dan ongkir.",
+                                text = "Pilih beberapa screenshot GrabFood Group Order untuk otomatis membaca peserta, menu, promo, dan ongkir.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

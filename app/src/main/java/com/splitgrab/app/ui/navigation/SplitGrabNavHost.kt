@@ -16,12 +16,12 @@ import com.splitgrab.app.ui.settings.PaymentSettingsScreen
 
 object Routes {
     const val HOME = "home"
-    const val REVIEW_SCAN = "review_scan?imageUri={imageUri}&billId={billId}"
+    const val REVIEW_SCAN = "review_scan?scanSessionId={scanSessionId}&billId={billId}"
     const val RESULT = "result/{billId}"
     const val SETTINGS = "settings"
 
-    fun reviewFromImage(uri: Uri): String =
-        "review_scan?imageUri=${Uri.encode(uri.toString())}"
+    fun reviewFromScanSession(sessionId: String): String =
+        "review_scan?scanSessionId=${Uri.encode(sessionId)}"
 
     fun reviewFromBillId(billId: String): String =
         "review_scan?billId=${Uri.encode(billId)}"
@@ -32,15 +32,17 @@ object Routes {
 @Composable
 fun SplitGrabNavHost(
     container: AppContainer,
-    sharedImageUri: Uri?,
-    onConsumeSharedImage: () -> Unit
+    sharedImages: Pair<Long, List<Uri>>?,
+    onConsumeSharedImages: () -> Unit
 ) {
     val navController = rememberNavController()
 
-    LaunchedEffect(sharedImageUri) {
-        if (sharedImageUri != null) {
-            onConsumeSharedImage()
-            navController.navigate(Routes.reviewFromImage(sharedImageUri)) {
+    LaunchedEffect(sharedImages) {
+        val incoming = sharedImages?.second
+        if (!incoming.isNullOrEmpty()) {
+            onConsumeSharedImages()
+            val sessionId = container.createScanSession(incoming)
+            navController.navigate(Routes.reviewFromScanSession(sessionId)) {
                 launchSingleTop = true
             }
         }
@@ -53,8 +55,9 @@ fun SplitGrabNavHost(
         composable(Routes.HOME) {
             HomeScreen(
                 container = container,
-                onImagePicked = { uri ->
-                    navController.navigate(Routes.reviewFromImage(uri))
+                onImagesPicked = { uris ->
+                    val sessionId = container.createScanSession(uris)
+                    navController.navigate(Routes.reviewFromScanSession(sessionId))
                 },
                 onOpenBillResult = { billId ->
                     navController.navigate(Routes.result(billId))
@@ -68,7 +71,7 @@ fun SplitGrabNavHost(
         composable(
             route = Routes.REVIEW_SCAN,
             arguments = listOf(
-                navArgument("imageUri") {
+                navArgument("scanSessionId") {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
@@ -80,11 +83,11 @@ fun SplitGrabNavHost(
                 }
             )
         ) { backStackEntry ->
-            val encodedUri = backStackEntry.arguments?.getString("imageUri")
+            val scanSessionId = backStackEntry.arguments?.getString("scanSessionId")
             val billId = backStackEntry.arguments?.getString("billId")
             ReviewBillScreen(
                 container = container,
-                imageUri = encodedUri?.let { Uri.parse(it) },
+                scanSessionId = scanSessionId,
                 existingBillId = billId,
                 onBack = { navController.popBackStack() },
                 onSavedAndContinue = { savedBillId ->

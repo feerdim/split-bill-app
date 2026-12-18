@@ -16,7 +16,7 @@ sealed class ReconciliationWarning {
         override val title: String = "Subtotal item berbeda dari struk"
         override val detail: String =
             "Jumlah item terbaca ${RupiahFormatter.format(itemsSum)}, sedangkan Subtotal struk ${RupiahFormatter.format(ocrSubtotal)} " +
-                "(selisih ${RupiahFormatter.format(abs(delta))}). Kemungkinan ada bagian terpotong saat long screenshot."
+                "(selisih ${RupiahFormatter.format(abs(delta))}). Kemungkinan ada bagian terpotong di antara screenshot."
     }
 
     data class GrandTotalMismatch(
@@ -42,6 +42,22 @@ sealed class ReconciliationWarning {
                 "Cek apakah ada item milik peserta lain."
     }
 
+    data class ScreenshotGap(
+        val leftPosition: Int,
+        val rightPosition: Int
+    ) : ReconciliationWarning() {
+        override val title: String = "Ada jeda antara screenshot $leftPosition & $rightPosition"
+        override val detail: String =
+            "Tidak ditemukan bagian tumpang tindih antara screenshot $leftPosition dan $rightPosition. " +
+                "Cek apakah ada menu yang terlewat atau tambahkan screenshot bagian tengahnya."
+    }
+
+    data object MissingSummary : ReconciliationWarning() {
+        override val title: String = "Ringkasan & Total Harga belum terbaca"
+        override val detail: String =
+            "Subtotal dan Total Harga tidak ditemukan di screenshot. Tambahkan screenshot bagian bawah struk agar diskon & ongkir ikut terhitung."
+    }
+
     data object EmptyItems : ReconciliationWarning() {
         override val title: String = "Belum ada item terbaca"
         override val detail: String =
@@ -57,12 +73,25 @@ data class ReconciliationReport(
 
 object ReceiptReconciler {
 
-    fun reconcile(bill: ParsedBill): ReconciliationReport {
+    fun reconcile(bill: ParsedBill, pageGaps: List<PageGap> = emptyList()): ReconciliationReport {
         val warnings = mutableListOf<ReconciliationWarning>()
+
+        for (gap in pageGaps) {
+            warnings.add(
+                ReconciliationWarning.ScreenshotGap(
+                    leftPosition = gap.leftPosition,
+                    rightPosition = gap.rightPosition
+                )
+            )
+        }
 
         if (bill.items.isEmpty()) {
             warnings.add(ReconciliationWarning.EmptyItems)
             return ReconciliationReport(warnings)
+        }
+
+        if (bill.ocrSubtotal == null && bill.ocrGrandTotal == null) {
+            warnings.add(ReconciliationWarning.MissingSummary)
         }
 
         val itemsSum = bill.calculatedSubtotal

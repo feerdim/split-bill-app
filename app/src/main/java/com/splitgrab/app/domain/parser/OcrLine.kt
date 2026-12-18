@@ -5,6 +5,54 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
+ * Representasi 1 halaman screenshot hasil OCR yang independen dari Android/ML Kit.
+ */
+data class OcrPage(
+    val pageId: String,
+    val originalIndex: Int,
+    val lines: List<OcrLine>,
+    val imageHeight: Int
+)
+
+/**
+ * Sekelompok [OcrLine] yang sejajar secara horizontal menjadi satu baris visual.
+ */
+internal data class OcrVisualRow(
+    val cells: List<OcrLine>
+) {
+    val fullText: String = cells.joinToString(" ") { it.text.trim() }.trim()
+    val top: Float = cells.minOf { it.top }
+    val bottom: Float = cells.maxOf { it.bottom }
+    val centerY: Float = (top + bottom) / 2f
+    val height: Float = (bottom - top).coerceAtLeast(1f)
+    val leftMost: Float = cells.minOf { it.left }
+    val rightMost: Float = cells.maxOf { it.right }
+}
+
+internal fun groupIntoVisualRows(lines: List<OcrLine>): List<OcrVisualRow> {
+    if (lines.isEmpty()) return emptyList()
+    val sorted = lines.sortedWith(compareBy<OcrLine> { it.top }.thenBy { it.left })
+    val groups = mutableListOf<MutableList<OcrLine>>()
+
+    for (line in sorted) {
+        val matchingGroup = groups.lastOrNull { group ->
+            val avgCenterY = group.map { it.centerY }.average().toFloat()
+            val minHeight = min(group.minOf { it.height }, line.height)
+            abs(line.centerY - avgCenterY) <= minHeight * 0.6f
+        }
+        if (matchingGroup != null) {
+            matchingGroup.add(line)
+        } else {
+            groups.add(mutableListOf(line))
+        }
+    }
+
+    return groups.map { group ->
+        OcrVisualRow(group.sortedBy { it.left })
+    }
+}
+
+/**
  * Representasi 1 baris teks hasil OCR yang independen dari Android/ML Kit.
  *
  * @property text Teks mentah hasil OCR.
@@ -67,10 +115,10 @@ object OcrLineMerger {
             similarity(normalizeForComparison(a.text), normalizeForComparison(b.text)) >= 0.78f
     }
 
-    private fun normalizeForComparison(text: String): String =
+    internal fun normalizeForComparison(text: String): String =
         text.lowercase().replace(Regex("\\s+"), " ").trim()
 
-    private fun similarity(a: String, b: String): Float {
+    internal fun similarity(a: String, b: String): Float {
         if (a == b) return 1f
         if (a.isEmpty() || b.isEmpty()) return 0f
         if (a.contains(b) || b.contains(a)) {

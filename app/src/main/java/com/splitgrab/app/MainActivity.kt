@@ -15,7 +15,8 @@ import com.splitgrab.app.ui.theme.SplitGrabTheme
 
 class MainActivity : ComponentActivity() {
 
-    private var incomingSharedImageUri by mutableStateOf<Uri?>(null)
+    private var incomingSharedImages by mutableStateOf<Pair<Long, List<Uri>>?>(null)
+    private var shareSequence = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,8 +28,8 @@ class MainActivity : ComponentActivity() {
             SplitGrabTheme {
                 SplitGrabNavHost(
                     container = container,
-                    sharedImageUri = incomingSharedImageUri,
-                    onConsumeSharedImage = { incomingSharedImageUri = null }
+                    sharedImages = incomingSharedImages,
+                    onConsumeSharedImages = { incomingSharedImages = null }
                 )
             }
         }
@@ -41,17 +42,36 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShareIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
+        if (intent == null) return
         if (intent.type?.startsWith("image/") != true) return
 
-        val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        val uris: List<Uri> = when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                listOfNotNull(uri)
+            }
+
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list: List<Uri>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
+                list.orEmpty().take(AppContainer.MAX_SCREENSHOTS)
+            }
+
+            else -> emptyList()
         }
-        if (uri != null) {
-            incomingSharedImageUri = uri
+
+        if (uris.isNotEmpty()) {
+            shareSequence += 1L
+            incomingSharedImages = shareSequence to uris
         }
     }
 }

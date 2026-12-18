@@ -7,7 +7,6 @@ import com.splitgrab.app.domain.model.ParsedBill
 import com.splitgrab.app.domain.model.Participant
 import java.util.UUID
 import kotlin.math.abs
-import kotlin.math.min
 
 /**
  * Spatial state-machine parser khusus long screenshot GrabFood Group Order (ID & EN).
@@ -25,17 +24,6 @@ class GrabFoodGroupOrderParser(
 ) {
 
     private enum class Section { HEADER, ITEMS, SUMMARY, DONE }
-
-    private data class VisualRow(
-        val cells: List<OcrLine>
-    ) {
-        val fullText: String = cells.joinToString(" ") { it.text.trim() }.trim()
-        val top: Float = cells.minOf { it.top }
-        val bottom: Float = cells.maxOf { it.bottom }
-        val centerY: Float = (top + bottom) / 2f
-        val leftMost: Float = cells.minOf { it.left }
-        val rightMost: Float = cells.maxOf { it.right }
-    }
 
     fun parse(rawLines: List<OcrLine>, selfDisplayName: String = ""): ParsedBill {
         val trimmedSelfName = selfDisplayName.trim()
@@ -218,36 +206,13 @@ class GrabFoodGroupOrderParser(
         )
     }
 
-    private fun groupIntoVisualRows(lines: List<OcrLine>): List<VisualRow> {
-        if (lines.isEmpty()) return emptyList()
-        val sorted = lines.sortedWith(compareBy<OcrLine> { it.top }.thenBy { it.left })
-        val groups = mutableListOf<MutableList<OcrLine>>()
-
-        for (line in sorted) {
-            val matchingGroup = groups.lastOrNull { group ->
-                val avgCenterY = group.map { it.centerY }.average().toFloat()
-                val minHeight = min(group.minOf { it.height }, line.height)
-                abs(line.centerY - avgCenterY) <= minHeight * 0.6f
-            }
-            if (matchingGroup != null) {
-                matchingGroup.add(line)
-            } else {
-                groups.add(mutableListOf(line))
-            }
-        }
-
-        return groups.map { group ->
-            VisualRow(group.sortedBy { it.left })
-        }
-    }
-
     private data class ParticipantHeaderMatch(
         val name: String,
         val isHost: Boolean,
         val declaredCount: Int
     )
 
-    private fun parseParticipantHeader(text: String, row: VisualRow): ParticipantHeaderMatch? {
+    private fun parseParticipantHeader(text: String, row: OcrVisualRow): ParticipantHeaderMatch? {
         // Header peserta tidak memiliki harga di kolom kanan
         if (extractRightPrice(row) != null) return null
 
@@ -278,9 +243,9 @@ class GrabFoodGroupOrderParser(
         val price: Long
     )
 
-    private fun looksLikeItemRow(row: VisualRow): Boolean = parseItemRow(row) != null
+    private fun looksLikeItemRow(row: OcrVisualRow): Boolean = parseItemRow(row) != null
 
-    private fun parseItemRow(row: VisualRow): ParsedItemRow? {
+    private fun parseItemRow(row: OcrVisualRow): ParsedItemRow? {
         val priceMatch = extractRightPrice(row) ?: return null
         if (priceMatch.amount <= 0L) return null
 
@@ -334,7 +299,7 @@ class GrabFoodGroupOrderParser(
         )
     }
 
-    private fun isModifierRow(row: VisualRow, text: String): Boolean {
+    private fun isModifierRow(row: OcrVisualRow, text: String): Boolean {
         if (extractRightPrice(row) != null) return false
         if (STANDALONE_QTY_REGEX.matches(text.trim())) return false
         if (LEADING_QTY_REGEX.containsMatchIn(text.trim())) return false
@@ -344,7 +309,7 @@ class GrabFoodGroupOrderParser(
         return row.leftMost in 0.06f..0.55f
     }
 
-    private fun parseAdjustmentRow(row: VisualRow): BillAdjustment? {
+    private fun parseAdjustmentRow(row: OcrVisualRow): BillAdjustment? {
         val priceMatch = extractRightPrice(row) ?: return null
         val label = if (priceMatch.cellIndex != null) {
             row.cells
@@ -411,7 +376,7 @@ class GrabFoodGroupOrderParser(
         val cellIndex: Int?
     )
 
-    private fun extractRightPrice(row: VisualRow): ParsedPrice? {
+    private fun extractRightPrice(row: OcrVisualRow): ParsedPrice? {
         // 1. Cek sel paling kanan dulu jika memang berada di sisi kanan layar
         val lastCell = row.cells.lastOrNull() ?: return null
         if (lastCell.right >= 0.65f) {
@@ -524,7 +489,7 @@ class GrabFoodGroupOrderParser(
             lower == "profile"
     }
 
-    private fun isGlobalNoiseRow(text: String, row: VisualRow): Boolean {
+    private fun isGlobalNoiseRow(text: String, row: OcrVisualRow): Boolean {
         val lower = text.lowercase()
         if (lower.contains("kasih tahu ketua grup")) return true
         if (lower.contains("agar semua anggota mendapatkan")) return true

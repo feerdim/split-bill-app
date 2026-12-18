@@ -1,6 +1,8 @@
 package com.splitgrab.app.ui.review
 
-import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -88,7 +91,7 @@ private data class ItemDialogRequest(
 @Composable
 fun ReviewBillScreen(
     container: AppContainer,
-    imageUri: Uri?,
+    scanSessionId: String?,
     existingBillId: String?,
     onBack: () -> Unit,
     onSavedAndContinue: (String) -> Unit
@@ -96,8 +99,8 @@ fun ReviewBillScreen(
     val vm: ReviewBillViewModel = viewModel(factory = ReviewBillViewModel.Factory(container))
     val state by vm.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(imageUri, existingBillId) {
-        vm.initialize(imageUri, existingBillId)
+    LaunchedEffect(scanSessionId, existingBillId) {
+        vm.initialize(scanSessionId, existingBillId)
     }
 
     var itemDialogRequest by remember { mutableStateOf<ItemDialogRequest?>(null) }
@@ -105,6 +108,25 @@ fun ReviewBillScreen(
     var showAddParticipantDialog by remember { mutableStateOf(false) }
     var editingAdjustment by remember { mutableStateOf<BillAdjustment?>(null) }
     var showAddAdjustmentDialog by remember { mutableStateOf(false) }
+    var showAppendConfirmDialog by remember { mutableStateOf(false) }
+
+    val appendPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = AppContainer.MAX_SCREENSHOTS)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            vm.appendImages(uris)
+        }
+    }
+
+    val requestAppendScreenshots = {
+        if (state.hasManualEdits) {
+            showAppendConfirmDialog = true
+        } else {
+            appendPhotoLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -113,6 +135,16 @@ fun ReviewBillScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
+                    }
+                },
+                actions = {
+                    if (state.canAppendScreenshots && !state.isLoading && state.bill != null) {
+                        IconButton(onClick = requestAppendScreenshots) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "Tambah Screenshot"
+                            )
+                        }
                     }
                 }
             )
@@ -219,6 +251,8 @@ fun ReviewBillScreen(
                         ReconciliationBanner(
                             warnings = state.reconciliation.warnings,
                             grandTotal = bill.calculatedGrandTotal,
+                            canAppendScreenshots = state.canAppendScreenshots,
+                            onAppendScreenshots = requestAppendScreenshots,
                             onQuickAddItem = {
                                 itemDialogRequest = ItemDialogRequest(
                                     existingItem = null,
@@ -421,6 +455,34 @@ fun ReviewBillScreen(
         }
     }
 
+    // Dialog Konfirmasi Tambah Screenshot jika sudah ada edit manual
+    if (showAppendConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showAppendConfirmDialog = false },
+            title = { Text("Tambah Screenshot?") },
+            text = {
+                Text("Menambah screenshot akan memproses ulang hasil scan dan mengganti editan manual. Lanjutkan?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAppendConfirmDialog = false
+                        appendPhotoLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                ) {
+                    Text("Lanjutkan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAppendConfirmDialog = false }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+
     // Dialog Edit / Tambah Item (termasuk pindah peserta & Shared Item!)
     itemDialogRequest?.let { req ->
         val bill = state.bill
@@ -507,10 +569,13 @@ fun ReviewBillScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReconciliationBanner(
     warnings: List<ReconciliationWarning>,
     grandTotal: Long,
+    canAppendScreenshots: Boolean,
+    onAppendScreenshots: () -> Unit,
     onQuickAddItem: () -> Unit
 ) {
     if (warnings.isEmpty()) {
@@ -572,13 +637,28 @@ private fun ReconciliationBanner(
                         color = WarningAmberText
                     )
                 }
-                OutlinedButton(
-                    onClick = onQuickAddItem,
-                    shape = RoundedCornerShape(10.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Tambah Item yang Terlewat")
+                    if (canAppendScreenshots) {
+                        Button(
+                            onClick = onAppendScreenshots,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Tambah Screenshot")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onQuickAddItem,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Tambah Item yang Terlewat")
+                    }
                 }
             }
         }
